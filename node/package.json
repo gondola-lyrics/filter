@@ -1,0 +1,63 @@
+{
+  "name": "@gondola-lyrics/filter",
+  "version": "0.0.0",
+  "description": "Gondola lyrics filtering and credit extraction",
+  "keywords": [
+    "gondola",
+    "lyrics",
+    "lyric",
+    "filter",
+    "credits"
+  ],
+  "license": "MIT",
+  "author": "folltoshe",
+  "homepage": "https://github.com/gondola-lyrics/filter#readme",
+  "bugs": {
+    "url": "https://github.com/gondola-lyrics/filter/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gondola-lyrics/filter.git",
+    "directory": "node"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "format": "prettier --write ."
+  },
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@gondola-lyrics/model": "^2.1.0"
+  },
+  "devDependencies": {
+    "@gondola-lyrics/model": "2.1.0",
+    "@microsoft/api-extractor": "^7.59.0",
+    "@types/node": "26.4.1",
+    "prettier": "3.9.6",
+    "tsx": "4.23.13",
+    "typescript": "5.9.3",
+    "vite": "8.2.2",
+    "vite-plugin-dts": "5.1.0"
+  }
+}
