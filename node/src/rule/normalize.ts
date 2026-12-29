@@ -18,13 +18,24 @@ export const trimRuleWhitespace = (text: string): string => {
   return text.slice(start, end)
 }
 
+const lowerAscii = (text: string): string => {
+  return text.replace(/[A-Z]+/g, (run) => {
+    return run.toLowerCase()
+  })
+}
+
 /**
  * Folds only ASCII letters so every language implementation matches the same aliases.
  */
 export const toRuleMatchKey = (text: string): string => {
-  return text.replace(/[\s\u0085]/g, '').replace(/[A-Z]+/g, (run) => {
-    return run.toLowerCase()
-  })
+  return lowerAscii(text.replace(/[\s\u0085]/g, ''))
+}
+
+/**
+ * Keeps word boundaries in song titles and artist names while tolerating spacing and Unicode variants.
+ */
+export const toMusicInfoMatchKey = (text: string): string => {
+  return lowerAscii(text.normalize('NFC').trim().replace(/\s+/gu, ' '))
 }
 
 /**
