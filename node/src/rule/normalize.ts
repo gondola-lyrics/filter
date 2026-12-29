@@ -1,0 +1,60 @@
+import { getScriptGroup } from './language'
+
+// The shared rules include U+0085 in addition to ECMAScript whitespace.
+const RULE_WHITESPACE = /[\s\u0085]/
+
+/**
+ * Keeps internal whitespace in the original labels and contributor names.
+ */
+export const trimRuleWhitespace = (text: string): string => {
+  let start = 0
+  let end = text.length
+  while (start < end && RULE_WHITESPACE.test(text[start]!)) {
+    start += 1
+  }
+  while (end > start && RULE_WHITESPACE.test(text[end - 1]!)) {
+    end -= 1
+  }
+  return text.slice(start, end)
+}
+
+/**
+ * Folds only ASCII letters so every language implementation matches the same aliases.
+ */
+export const toRuleMatchKey = (text: string): string => {
+  return text.replace(/[\s\u0085]/g, '').replace(/[A-Z]+/g, (run) => {
+    return run.toLowerCase()
+  })
+}
+
+/**
+ * Locates whitespace and script boundaries in the source before normalization erases them.
+ *
+ * @returns UTF-16 offsets in the match key, including both ends when there is an interior cut.
+ */
+export const findRuleMatchCuts = (text: string): number[] | undefined => {
+  const cuts = [0]
+  let offset = 0
+  let script = -1
+  let afterSpace = false
+  for (const character of text) {
+    if (RULE_WHITESPACE.test(character)) {
+      afterSpace = true
+      continue
+    }
+    const next = getScriptGroup(character)
+    if (offset > 0 && (afterSpace || (next !== -1 && script !== -1 && next !== script))) {
+      cuts.push(offset)
+    }
+    if (next !== -1) {
+      script = next
+    }
+    afterSpace = false
+    offset += character.length
+  }
+  if (cuts.length === 1) {
+    return undefined
+  }
+  cuts.push(offset)
+  return cuts
+}
