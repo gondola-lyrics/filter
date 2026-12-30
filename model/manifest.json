@@ -1,0 +1,17 @@
+{
+  "version": "1.0.0",
+  "models": {
+    "bin_fp_32": "https://github.com/gondola-lyrics/filter/releases/download/model/v1.0.0/model_fp_32.bin",
+    "bin_fp_16": "https://github.com/gondola-lyrics/filter/releases/download/model/v1.0.0/model_fp_16.bin",
+    "onnx_fp_32": "https://github.com/gondola-lyrics/filter/releases/download/model/v1.0.0/model_fp_32.onnx",
+    "onnx_int_8": "https://github.com/gondola-lyrics/filter/releases/download/model/v1.0.0/model_int_8.onnx",
+    "mnn_fp_32": "https://github.com/gondola-lyrics/filter/releases/download/model/v1.0.0/model_fp_32.mnn"
+  },
+  "sha256": {
+    "bin_fp_32": "329b1dbae832aa2a0680317f36a1b914bb8e56f006bb570f8741795fe211c365",
+    "bin_fp_16": "75a8a267542b6543df1c7e677b7b6062d2b6308fb80bb47f0a8f27a21852d0eb",
+    "onnx_fp_32": "c65fdcbb7922ff9696f58b0a622b111146fc2f135adc403b3fb0fe946b23e1bf",
+    "onnx_int_8": "2d1c436b54b3ae00d2f4011dd0b5a3cb138b3e3c400405341a27c451bd9dd7d0",
+    "mnn_fp_32": "e22c04a05509c80e42b4333e4f18df50844204d25f145e73c97159f51e925c60"
+  }
+}
