@@ -18,10 +18,14 @@ const groups = [zhHansRules, enRules].flatMap((ruleSet) => {
   })
 })
 
+const categoryNames = groups.map((group) => {
+  return group.category
+})
+
 /**
  * Lists the available categories in the order they first appear in the bundled rules.
  */
-export const NON_LYRIC_CATEGORIES: readonly string[] = [...new Set(groups.map((group) => group.category))]
+export const NON_LYRIC_CATEGORIES: readonly string[] = [...new Set(categoryNames)]
 
 /**
  * Keeps rule priority independent of the order in which the caller selects categories.

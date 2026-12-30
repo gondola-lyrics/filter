@@ -42,6 +42,7 @@ const matchesMusicInfo = (text: string, musicInfo: NonNullable<FilterLinesOption
 /**
  * Removes matching normal lead lines together with their backgrounds and annotations.
  * Optional song information must contain a known title and artist on opposite sides of a single literal " - " separator.
+ *
  * Run extractCredits first to preserve credits on lines that also match a filter rule.
  *
  * @returns The input when unchanged, or a new lyric sharing all retained lines with updated language counts and timing.
