@@ -3,8 +3,7 @@ import type { EnrichedLyric } from '@gondola-lyrics/model'
 import { EnrichedLineType, getEnrichedLineContentText } from '@gondola-lyrics/model'
 
 import { withRemainingLines } from './lines'
-import { matchNonLyricCategory, selectNonLyricGroups } from './rule/filter'
-import { toMusicInfoMatchKey } from './rule/normalize'
+import { matchNonLyricCategory, selectNonLyricGroups, toMusicInfoMatchKey } from './rule'
 
 export interface FilterLinesOptions {
   /**
@@ -41,11 +40,11 @@ const matchesMusicInfo = (text: string, musicInfo: NonNullable<FilterLinesOption
 
 /**
  * Removes matching normal lead lines together with their backgrounds and annotations.
- * Optional song information must contain a known title and artist on opposite sides of a single literal " - " separator.
+ * A header matches only when a supplied title and artist appear on opposite sides of a single literal " - " separator.
  *
  * Run extractCredits first to preserve credits on lines that also match a filter rule.
  *
- * @returns The input when unchanged, or a new lyric sharing all retained lines with updated language counts and timing.
+ * @returns The result reuses retained lines and preserves the input object when no lines match.
  */
 export const filterLines = (lyric: EnrichedLyric, options: FilterLinesOptions = {}): EnrichedLyric => {
   const groups = selectNonLyricGroups(options.categories)

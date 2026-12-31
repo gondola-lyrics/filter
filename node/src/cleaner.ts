@@ -1,21 +1,16 @@
 import type { EnrichedLine, EnrichedLyric } from '@gondola-lyrics/model'
 import type { ParsedCredit } from './credit'
-import type { ModelLine } from './model/features'
-import type { LinePrediction } from './model/predict'
+import type { LinePrediction, ModelLine } from './model'
 
 import { EnrichedLineType, getEnrichedLineContentText } from '@gondola-lyrics/model'
 
 import { parseMetadataCredits, withCredits } from './credit'
 import { withRemainingLines } from './lines'
-import { normalizeName, splitNames } from './model/context'
-import { loadModel } from './model/loader'
-import { LineLabel } from './model/postprocess'
-import { predict } from './model/predict'
-import { readLinePrefix } from './model/prefix'
+import { LineLabel, loadModel, normalizeName, predict, readLinePrefix, splitNames } from './model'
 
 export interface CleanLyricOptions {
   /**
-   * Supplies track context for this song without inferring missing values from lyric metadata.
+   * The model uses only the title and artists supplied here, even when the lyric has its own metadata.
    */
   trackInfo?: {
     title?: string
@@ -32,7 +27,7 @@ export interface CleanLyricOptions {
 /**
  * Cleans one song synchronously, preserving the input and sharing unchanged lines.
  *
- * @throws {RangeError} The song has more than 512 non-empty normal lines or a non-finite start time.
+ * @throws {RangeError} The song exceeds 512 non-empty normal lines, or a start time or model score is non-finite.
  */
 export type LyricCleaner = (lyric: EnrichedLyric, options?: CleanLyricOptions) => EnrichedLyric
 
@@ -81,7 +76,7 @@ const isVocalPrefix = (
     return false
   }
 
-  const { names } = readLinePrefix(text, text)
+  const { names } = readLinePrefix(text)
   if (!names.length) {
     return false
   }
@@ -98,7 +93,7 @@ const isVocalPrefix = (
     })
     return short && /[:：].*\S/u.test(text)
   }
-  // A known artist after a role is still a credit, even when it follows the last verse.
+  // A role followed by a known singer can be a credit even in the middle of a verse.
   return inVerse && !credit.names.some(matchesSinger)
 }
 
@@ -119,7 +114,7 @@ const applyPredictions = (
     if (isVocal(prediction)) {
       hasVocal = true
       const nextIsMetadata = predictions[i + 1]?.label === LineLabel.METADATA
-      followsSpeaker = prediction.label === LineLabel.DUET || (nextIsMetadata && readLinePrefix(text, text).names.length > 0)
+      followsSpeaker = prediction.label === LineLabel.DUET || (nextIsMetadata && readLinePrefix(text).names.length > 0)
       continue
     }
     const inVerse = followsSpeaker || (hasVocal && i < lastVocal)
@@ -155,7 +150,7 @@ const applyPredictions = (
  * Parses and validates LFLT model bytes once for reuse across songs.
  * Run initialization and cleaning on a background thread to keep the caller's main thread responsive.
  *
- * @returns A function that merges credits from metadata and removes non-lyric lines in one inference pass.
+ * @returns The cleaner extracts credits and removes non-lyric lines in a single inference pass.
  *
  * @throws {Error} The model is corrupt or incompatible.
  */

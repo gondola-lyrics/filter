@@ -16,17 +16,15 @@ import {
 } from '@gondola-lyrics/model'
 
 import { createLyricCleaner } from '@root/index'
-import { extractFeatures } from '@root/model/features'
-import { loadModel } from '@root/model/loader'
-import { runNetwork } from '@root/model/network'
-import { LineLabel, postprocess } from '@root/model/postprocess'
-import { predict } from '@root/model/predict'
+import { LineLabel, extractFeatures, loadModel, postprocess, predict, runNetwork } from '@root/model'
+
+import { makeLyric } from './lyric'
 
 import assert from 'node:assert/strict'
 
-// A small LFLT model allows offline tests without distributing trained weights.
+// A fixed tensor layout keeps the reference scores independent of the bundled model version.
 // prettier-ignore
-const SIZES = [
+const TENSOR_SIZES = [
   15, 6, 2, 6, 1, 18, 2, 15, 1, 47,
   47, 282, 12, 6, 6, 282, 12, 6, 6, 4,
   4, 48, 12, 16, 4, 4, 4, 12, 3, 12,
@@ -44,7 +42,7 @@ const makeModelBytes = (label?: LineLabel) => {
   bytes.writeUInt32LE(1, 12)
   bytes.writeUInt32LE(5, 24)
   bytes.writeUInt32LE(directory, 28)
-  bytes.writeUInt32LE(SIZES.length, 32)
+  bytes.writeUInt32LE(TENSOR_SIZES.length, 32)
   bytes.writeUInt32LE(weights, 36)
   bytes.set([3, 0, 2, 0, 2, 0, 3, 0], 40)
   bytes.set([35, 0, 5, 0, 64, 0, 1, 1], 48)
@@ -59,7 +57,7 @@ const makeModelBytes = (label?: LineLabel) => {
 
   let offset = weights
   let seed = 42
-  for (const [id, size] of SIZES.entries()) {
+  for (const [id, size] of TENSOR_SIZES.entries()) {
     const entry = directory + id * 16
     const half = id === 0
     const length = size * (half ? 2 : 4)
@@ -77,7 +75,7 @@ const makeModelBytes = (label?: LineLabel) => {
       }
     }
     // A dominant classifier bias isolates the cleaner's handling of each label.
-    if (id === SIZES.length - 1 && label !== undefined) {
+    if (id === TENSOR_SIZES.length - 1 && label !== undefined) {
       bytes.writeFloatLE(16, offset + label * 4)
     }
     offset += Math.ceil(length / 32) * 32
@@ -326,7 +324,7 @@ test('uses only the supplied track information while mapping predictions past in
 test('merges complete credit groups while retaining ambiguous fields and vocal prefixes', () => {
   const clean = createLyricCleaner(makeModelBytes(LineLabel.METADATA))
   const name = { text: '甲', language: 'zh' }
-  const lines = [
+  const lyric = makeLyric(
     '回声 - 小林',
     '词：甲 / 乙 / 作曲/编曲：丙',
     '词：乙',
@@ -338,15 +336,9 @@ test('merges complete credit groups while retaining ambiguous fields and vocal p
     '主唱：小林',
     '小林：听到了吗',
     '吉他 Guitar：小周',
-  ].map((text) => {
-    return makeEnrichedLineNormal({ content: makeEnrichedLineContentText(text) })
-  })
-  const lyric = makeEnrichedLyric({
-    status: EnrichedLyricStatus.VALID,
-    timing: TimingLevel.NONE,
-    meta: makeMeta({ credits: [{ raw: '词', role: CreditRole.LYRICIST, names: [name] }] }),
-    lines,
-  })
+  )
+  lyric.meta = makeMeta({ credits: [{ raw: '词', role: CreditRole.LYRICIST, names: [name] }] })
+  const { lines } = lyric
   const original = structuredClone(lyric)
 
   const result = clean(lyric, { trackInfo: { artists: ['小林'] } })
@@ -363,8 +355,7 @@ test('merges complete credit groups while retaining ambiguous fields and vocal p
 })
 
 test('only treats metadata as a credit source and keeps each song independent', () => {
-  const line = makeEnrichedLineNormal({ content: makeEnrichedLineContentText('词：甲') })
-  const lyric = makeEnrichedLyric({ status: EnrichedLyricStatus.VALID, timing: TimingLevel.NONE, lines: [line] })
+  const lyric = makeLyric('词：甲')
   for (const label of [LineLabel.LYRIC, LineLabel.DUET]) {
     assert.equal(createLyricCleaner(makeModelBytes(label))(lyric), lyric)
   }
@@ -374,9 +365,9 @@ test('only treats metadata as a credit source and keeps each song independent', 
 
   const clean = createLyricCleaner(makeModelBytes(LineLabel.METADATA))
   assert.equal(clean(lyric).meta?.credits[0]?.names[0]?.text, '甲')
-  const next = { ...lyric, lines: [makeEnrichedLineNormal({ content: makeEnrichedLineContentText('作曲：乙') })] }
+  const next = makeLyric('作曲：乙')
   assert.deepEqual(clean(next).meta?.credits, [{ raw: '作曲', role: CreditRole.COMPOSER, names: [{ text: '乙' }] }])
   assert.throws(() => {
-    return clean({ ...lyric, lines: Array(513).fill(line) })
+    return clean(makeLyric(...Array(513).fill('歌')))
   }, /512/)
 })

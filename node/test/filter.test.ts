@@ -17,17 +17,9 @@ import {
 
 import { NON_LYRIC_CATEGORIES, extractCredits, filterLines } from '@root/index'
 
-import assert from 'node:assert/strict'
+import { makeLyric } from './lyric'
 
-const makeLyric = (...texts: string[]) => {
-  return makeEnrichedLyric({
-    status: EnrichedLyricStatus.VALID,
-    timing: TimingLevel.NONE,
-    lines: texts.map((text) => {
-      return makeEnrichedLineNormal({ content: makeEnrichedLineContentText(text) })
-    }),
-  })
-}
+import assert from 'node:assert/strict'
 
 test('filters whole labels and embedded notices only in selected categories', () => {
   const lyric = makeLyric(

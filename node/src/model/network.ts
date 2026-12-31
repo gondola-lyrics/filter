@@ -181,7 +181,7 @@ const applyAttention = (sequence: Float32Array[], model: LyricModel): void => {
 /**
  * Runs a single song through the CNN, bidirectional GRU and global attention.
  *
- * @returns Temperature-scaled logits in row-major order with five classes per line.
+ * @returns Each row contains five temperature-scaled logits in the model's class order.
  */
 export const runNetwork = (model: LyricModel, features: SongFeatures): Float32Array => {
   const inputs = encodeLines(model, features)

@@ -33,9 +33,9 @@ const splitPrefix = (text: string) => {
 }
 
 /**
- * Separates candidate names from the body by delimiters alone, keeping the full line for character encoding.
+ * Only the colon and bracket flags use `leadingText` so truncation cannot change singer names or LRC field detection.
  */
-export const readLinePrefix = (text: string, leadingText: string) => {
+export const readLinePrefix = (text: string, leadingText = text) => {
   const trimmed = trimModelWhitespace(text)
   const meta = LRC_META.test(trimmed)
   const prefix = meta ? undefined : splitPrefix(trimmed)

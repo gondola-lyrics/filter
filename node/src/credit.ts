@@ -3,8 +3,7 @@ import type { CreditRole, EnrichedLine, EnrichedLyric, MetaCredit } from '@gondo
 import { EnrichedLineType, getEnrichedLineContentText, makeMeta, makeMetaCredit, makeText } from '@gondola-lyrics/model'
 
 import { withRemainingLines } from './lines'
-import { matchCreditLabel } from './rule/credit'
-import { trimRuleWhitespace } from './rule/normalize'
+import { matchCreditLabel, trimRuleWhitespace } from './rule'
 
 export const DEFAULT_CREDIT_NAME_SEPARATORS = ['+', '：', '/'] as const
 
@@ -82,7 +81,7 @@ const findFieldBoundary = (text: string): number => {
 /**
  * Resolves each role before splitting names because a slash can also belong to a combined role.
  *
- * @returns No credits for ordinary metadata, or undefined to preserve an ambiguous group in full.
+ * @returns An empty array marks ordinary metadata, while `undefined` signals that the entire ambiguous line must be kept.
  */
 export const parseMetadataCredits = (text: string): ParsedCredit[] | undefined => {
   const parts = text.split(/[:：]/)
@@ -197,11 +196,10 @@ export const withCredits = (lyric: EnrichedLyric, additions: readonly ParsedCred
 }
 
 /**
- * Merges credits from normal lead lines into meta.credits by original label and role.
- * The first ASCII or fullwidth colon separates the label from the names.
- * Label matching ignores whitespace and ASCII case without changing the stored spelling.
+ * Groups contributors by original label and role in `meta.credits` so distinct spellings survive a merge.
+ * Matching ignores whitespace and ASCII case before the first ASCII or fullwidth colon.
  *
- * @returns The input when unchanged, or a new lyric sharing unchanged nodes.
+ * @returns The result shares unchanged nodes and reuses the input when nothing changes.
  */
 export const extractCredits = (lyric: EnrichedLyric, options: ExtractCreditsOptions = {}): EnrichedLyric => {
   const separators = prepareSeparators(options.nameSeparators)

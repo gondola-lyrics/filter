@@ -41,7 +41,7 @@ export const toMusicInfoMatchKey = (text: string): string => {
 /**
  * Locates whitespace and script boundaries in the source before normalization erases them.
  *
- * @returns UTF-16 offsets in the match key, including both ends when there is an interior cut.
+ * @returns A splittable key yields UTF-16 offsets including both ends, and an unsplittable key yields `undefined`.
  */
 export const findRuleMatchCuts = (text: string): number[] | undefined => {
   const cuts = [0]
