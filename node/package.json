@@ -25,7 +25,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && python ../script/download-model.py bin_fp_16 dist/model_fp_16.bin",
     "check": "tsc --noEmit",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "format": "prettier --write ."
@@ -39,6 +39,7 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./model_fp_16.bin": "./dist/model_fp_16.bin",
     "./package.json": "./package.json"
   },
   "files": [

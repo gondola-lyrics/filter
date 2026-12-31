@@ -19,6 +19,7 @@ const CREDIT_ROLES = new Map<string, CreditRole>([
 interface CreditRule {
   roles: readonly CreditRole[]
   roleKey: string
+  vocal: boolean
 }
 
 const creditRules = new Map<string, CreditRule>()
@@ -33,7 +34,9 @@ for (const ruleSet of [zhHansRules, enRules]) {
       }
       return role
     })
-    const rule = { roles, roleKey: [...roles].sort().join(',') }
+    // Instrument credits also use PERFORMER but cannot introduce a sung part.
+    const vocal = group.kind === 'role' && roles.length === 1 && roles[0] === CreditRole.PERFORMER
+    const rule = { roles, roleKey: [...roles].sort().join(','), vocal }
     for (const word of group.words) {
       const key = toRuleMatchKey(word)
       if (!creditRules.has(key)) {
@@ -45,7 +48,7 @@ for (const ruleSet of [zhHansRules, enRules]) {
 }
 
 interface CreditMatch {
-  roles: readonly CreditRole[]
+  rule: CreditRule
   count: number
 }
 
@@ -53,11 +56,11 @@ interface CreditMatch {
  * Prefers a complete alias, then accepts adjacent aliases only if they agree on every role.
  * Equally short interpretations with different roles leave the label unmatched.
  */
-export const matchCreditLabel = (label: string): readonly CreditRole[] | undefined => {
+export const matchCreditLabel = (label: string): CreditRule | undefined => {
   const key = toRuleMatchKey(label)
   const exact = creditRules.get(key)
   if (exact) {
-    return exact.roles
+    return exact
   }
   const cuts = findRuleMatchCuts(label)
   if (!cuts) {
@@ -87,20 +90,20 @@ export const matchCreditLabel = (label: string): readonly CreditRole[] | undefin
       const previous = current.get(rule.roleKey)
       // On a tie, preserve the role order of the longer initial alias.
       if (!previous || count <= previous.count) {
-        current.set(rule.roleKey, { roles: rule.roles, count })
+        current.set(rule.roleKey, { rule, count })
       }
     }
   }
 
   let bestCount = Infinity
-  let roles: readonly CreditRole[] | undefined
+  let best: CreditRule | undefined
   for (const match of matches[0]!.values()) {
     if (match.count < bestCount) {
       bestCount = match.count
-      roles = match.roles
+      best = match.rule
     } else if (match.count === bestCount) {
-      roles = undefined
+      best = undefined
     }
   }
-  return roles
+  return best
 }

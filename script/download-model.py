@@ -2,7 +2,7 @@
 Installs a model from the release pinned in model/manifest.json.
 
 Usage:
-    python script/download-model.py bin_fp_16 node/dist/model_fp16.bin
+    python script/download-model.py bin_fp_16 node/dist/model_fp_16.bin
 """
 
 import argparse

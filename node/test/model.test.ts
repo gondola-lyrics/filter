@@ -1,6 +1,21 @@
 import { test } from 'node:test'
 import { crc32 } from 'node:zlib'
+import {
+  CreditRole,
+  EnrichedLyricStatus,
+  TimingLevel,
+  deriveEnrichedLanguageUsages,
+  makeEnrichedLineBackground,
+  makeEnrichedLineContentText,
+  makeEnrichedLineContentWords,
+  makeEnrichedLineInstrumental,
+  makeEnrichedLineNormal,
+  makeEnrichedLyric,
+  makeEnrichedWordNormal,
+  makeMeta,
+} from '@gondola-lyrics/model'
 
+import { createLyricCleaner } from '@root/index'
 import { extractFeatures } from '@root/model/features'
 import { loadModel } from '@root/model/loader'
 import { runNetwork } from '@root/model/network'
@@ -18,7 +33,7 @@ const SIZES = [
   4, 4, 4, 20, 5,
 ]
 
-const makeModelBytes = () => {
+const makeModelBytes = (label?: LineLabel) => {
   const directory = 160
   const weights = 736
   const bytes = Buffer.alloc(8192).subarray(3)
@@ -60,6 +75,10 @@ const makeModelBytes = () => {
       } else {
         bytes.writeFloatLE(((seed >>> 27) - 16) / 32, offset + i * 4)
       }
+    }
+    // A dominant classifier bias isolates the cleaner's handling of each label.
+    if (id === SIZES.length - 1 && label !== undefined) {
+      bytes.writeFloatLE(16, offset + label * 4)
     }
     offset += Math.ceil(length / 32) * 32
   }
@@ -256,4 +275,108 @@ test('returns no decisions for empty songs and rejects oversized or non-finite i
   assert.throws(() => {
     return postprocess(new Float32Array([0, NaN, 0, 0, 0]), 0.8)
   }, /probabilities/)
+})
+
+test('uses only the supplied track information while mapping predictions past instrumental and blank lines', () => {
+  const bytes = makeModelBytes()
+  const clean = createLyricCleaner(bytes)
+  bytes.fill(0)
+  const intro = makeEnrichedLineInstrumental({ time: { start: 1000, end: 4000 } })
+  const blank = makeEnrichedLineNormal({ time: { start: 4000, end: 6000 }, content: makeEnrichedLineContentText('  ') })
+  const time = { start: 0, end: 1000 }
+  const header = makeEnrichedLineNormal({
+    time,
+    languages: ['en'],
+    content: makeEnrichedLineContentWords([makeEnrichedWordNormal({ text: 'A-我', time })]),
+  })
+  const notice = makeEnrichedLineNormal({ time: { start: 6000, end: 12000 }, content: makeEnrichedLineContentText('😀：我唱') })
+  const bodyTime = { start: 12000, end: 13000 }
+  const body = makeEnrichedLineNormal({
+    time: bodyTime,
+    languages: ['zh'],
+    content: makeEnrichedLineContentText('我😀A'),
+    annotation: { translations: [{ text: '词：译文' }], romans: [] },
+    backgrounds: [makeEnrichedLineBackground({ time: bodyTime, content: makeEnrichedLineContentText('词：背景') })],
+  })
+  const end = makeEnrichedLineNormal({ time: { start: 13000 }, content: makeEnrichedLineContentText('A: 好久不见') })
+  const lines = [header, intro, blank, notice, body, end]
+  const lyric = makeEnrichedLyric({
+    status: EnrichedLyricStatus.VALID,
+    timing: TimingLevel.WORD,
+    meta: makeMeta({ titles: [{ text: '我' }], artists: [{ text: 'A' }] }),
+    lines,
+    languageUsages: deriveEnrichedLanguageUsages(lines),
+  })
+  const original = structuredClone(lyric)
+
+  const trackInfo = { title: '我', artists: ['A'] } as const
+  const result = clean(lyric, { trackInfo })
+  assert.deepEqual(result.lines, [intro, blank, body, end])
+  assert.equal(result.lines[2], body)
+  assert.equal(result.meta, lyric.meta)
+  assert.deepEqual(result.languageUsages, [{ tag: 'zh', lineCount: 1 }])
+  assert.equal(result.timing, TimingLevel.LINE)
+  assert.equal(clean(lyric, { trackInfo, keepCopyright: true }), lyric)
+  assert.equal(clean(lyric), lyric)
+  assert.equal(clean(lyric, { trackInfo: { title: '我' } }), lyric)
+  assert.equal(clean(lyric, { trackInfo: { artists: ['A'] } }), lyric)
+  assert.deepEqual(lyric, original)
+})
+
+test('merges complete credit groups while retaining ambiguous fields and vocal prefixes', () => {
+  const clean = createLyricCleaner(makeModelBytes(LineLabel.METADATA))
+  const name = { text: '甲', language: 'zh' }
+  const lines = [
+    '回声 - 小林',
+    '词：甲 / 乙 / 作曲/编曲：丙',
+    '词：乙',
+    '词：丁 / 曲：',
+    '小林：你听见了吗',
+    '合：让风带着回声',
+    '和声：啦啦啦',
+    '主唱：我还在这里',
+    '主唱：小林',
+    '小林：听到了吗',
+    '吉他 Guitar：小周',
+  ].map((text) => {
+    return makeEnrichedLineNormal({ content: makeEnrichedLineContentText(text) })
+  })
+  const lyric = makeEnrichedLyric({
+    status: EnrichedLyricStatus.VALID,
+    timing: TimingLevel.NONE,
+    meta: makeMeta({ credits: [{ raw: '词', role: CreditRole.LYRICIST, names: [name] }] }),
+    lines,
+  })
+  const original = structuredClone(lyric)
+
+  const result = clean(lyric, { trackInfo: { artists: ['小林'] } })
+  assert.deepEqual(result.lines, [...lines.slice(3, 8), lines[9]])
+  assert.deepEqual(result.meta?.credits, [
+    { raw: '词', role: CreditRole.LYRICIST, names: [name, { text: '乙' }] },
+    { raw: '作曲/编曲', role: CreditRole.COMPOSER, names: [{ text: '丙' }] },
+    { raw: '作曲/编曲', role: CreditRole.ARRANGER, names: [{ text: '丙' }] },
+    { raw: '主唱', role: CreditRole.PERFORMER, names: [{ text: '小林' }] },
+    { raw: '吉他 Guitar', role: CreditRole.PERFORMER, names: [{ text: '小周' }] },
+  ])
+  assert.equal(result.meta?.credits[0]?.names[0], name)
+  assert.deepEqual(lyric, original)
+})
+
+test('only treats metadata as a credit source and keeps each song independent', () => {
+  const line = makeEnrichedLineNormal({ content: makeEnrichedLineContentText('词：甲') })
+  const lyric = makeEnrichedLyric({ status: EnrichedLyricStatus.VALID, timing: TimingLevel.NONE, lines: [line] })
+  for (const label of [LineLabel.LYRIC, LineLabel.DUET]) {
+    assert.equal(createLyricCleaner(makeModelBytes(label))(lyric), lyric)
+  }
+  const spam = createLyricCleaner(makeModelBytes(LineLabel.SPAM))(lyric)
+  assert.deepEqual(spam.lines, [])
+  assert.equal(spam.meta, undefined)
+
+  const clean = createLyricCleaner(makeModelBytes(LineLabel.METADATA))
+  assert.equal(clean(lyric).meta?.credits[0]?.names[0]?.text, '甲')
+  const next = { ...lyric, lines: [makeEnrichedLineNormal({ content: makeEnrichedLineContentText('作曲：乙') })] }
+  assert.deepEqual(clean(next).meta?.credits, [{ raw: '作曲', role: CreditRole.COMPOSER, names: [{ text: '乙' }] }])
+  assert.throws(() => {
+    return clean({ ...lyric, lines: Array(513).fill(line) })
+  }, /512/)
 })

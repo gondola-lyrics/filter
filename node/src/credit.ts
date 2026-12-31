@@ -52,6 +52,62 @@ const readNames = (text: string, separators: readonly string[]): string[] => {
   return names.map(trimRuleWhitespace).filter(Boolean)
 }
 
+export interface ParsedCredit {
+  raw: string
+  roles: readonly CreditRole[]
+  vocal: boolean
+  names: string[]
+}
+
+const parseCredit = (label: string, value: string, separators: readonly string[] = DEFAULT_CREDIT_NAME_SEPARATORS): ParsedCredit | undefined => {
+  const raw = trimRuleWhitespace(label)
+  const rule = matchCreditLabel(raw)
+  if (!rule) {
+    return undefined
+  }
+  const names = readNames(value, separators)
+  return names.length ? { raw, roles: rule.roles, vocal: rule.vocal, names } : undefined
+}
+
+const findFieldBoundary = (text: string): number => {
+  // Prefer the complete role in a label such as "作曲/编曲" over its last component.
+  for (const { index } of text.matchAll(/[/;；|]/g)) {
+    if (matchCreditLabel(text.slice(index + 1))) {
+      return index
+    }
+  }
+  return -1
+}
+
+/**
+ * Resolves each role before splitting names because a slash can also belong to a combined role.
+ *
+ * @returns No credits for ordinary metadata, or undefined to preserve an ambiguous group in full.
+ */
+export const parseMetadataCredits = (text: string): ParsedCredit[] | undefined => {
+  const parts = text.split(/[:：]/)
+  if (parts.length === 1) {
+    return []
+  }
+
+  const fields: ParsedCredit[] = []
+  let label = parts[0]!
+  for (let i = 1; i < parts.length; i++) {
+    const part = parts[i]!
+    const end = i === parts.length - 1 ? part.length : findFieldBoundary(part)
+    if (end === -1) {
+      return undefined
+    }
+    const field = parseCredit(label, part.slice(0, end))
+    if (!field) {
+      return parts.length === 2 ? [] : undefined
+    }
+    fields.push(field)
+    label = part.slice(end + 1)
+  }
+  return fields
+}
+
 interface CreditEntry {
   index: number
   names: Set<string>
@@ -100,30 +156,16 @@ const readLeadText = (line: EnrichedLine): string => {
 }
 
 /**
- * Merges credits from normal lead lines into meta.credits by original label and role.
- * The first ASCII or fullwidth colon separates the label from the names.
- * Label matching ignores whitespace and ASCII case without changing the stored spelling.
- *
- * @returns The input when unchanged, or a new lyric sharing unchanged nodes.
+ * Preserves existing names and their language tags when several sources credit the same contributor.
  */
-export const extractCredits = (lyric: EnrichedLyric, options: ExtractCreditsOptions = {}): EnrichedLyric => {
-  const separators = prepareSeparators(options.nameSeparators)
+export const withCredits = (lyric: EnrichedLyric, additions: readonly ParsedCredit[], unknowns = lyric.meta?.unknowns ?? []): EnrichedLyric => {
+  if (!additions.length) {
+    return lyric
+  }
   const originalCredits = lyric.meta?.credits ?? []
+  const index = indexCredits(originalCredits)
   let credits = originalCredits
-  let index: CreditIndex | undefined
-
-  const addCredit = (label: string, value: string): boolean => {
-    const raw = trimRuleWhitespace(label)
-    const roles = matchCreditLabel(raw)
-    if (!roles) {
-      return false
-    }
-    const names = readNames(value, separators)
-    if (!names.length) {
-      return false
-    }
-
-    index ??= indexCredits(originalCredits)
+  for (const { raw, roles, names } of additions) {
     for (const role of roles) {
       const entry = getCreditEntry(index, raw, role, credits.length)
       for (const text of names) {
@@ -145,17 +187,36 @@ export const extractCredits = (lyric: EnrichedLyric, options: ExtractCreditsOpti
         credit.names.push(makeText({ text }))
       }
     }
-    // A valid source can be removed even if all its names were already in metadata.
-    return true
   }
 
-  const originalUnknowns = lyric.meta?.unknowns ?? []
-  let unknowns = originalUnknowns
-  if (options.matchUnknowns) {
-    const remaining = originalUnknowns.filter(({ key, value }) => {
-      return !addCredit(key, value)
+  if (credits === originalCredits && unknowns === lyric.meta?.unknowns) {
+    return lyric
+  }
+  const meta = lyric.meta ? { ...lyric.meta, credits, unknowns } : makeMeta({ credits, unknowns })
+  return { ...lyric, meta }
+}
+
+/**
+ * Merges credits from normal lead lines into meta.credits by original label and role.
+ * The first ASCII or fullwidth colon separates the label from the names.
+ * Label matching ignores whitespace and ASCII case without changing the stored spelling.
+ *
+ * @returns The input when unchanged, or a new lyric sharing unchanged nodes.
+ */
+export const extractCredits = (lyric: EnrichedLyric, options: ExtractCreditsOptions = {}): EnrichedLyric => {
+  const separators = prepareSeparators(options.nameSeparators)
+  const additions: ParsedCredit[] = []
+  let unknowns = lyric.meta?.unknowns
+  if (options.matchUnknowns && unknowns?.length) {
+    const remaining = unknowns.filter(({ key, value }) => {
+      const credit = parseCredit(key, value, separators)
+      if (!credit) {
+        return true
+      }
+      additions.push(credit)
+      return false
     })
-    if (remaining.length !== originalUnknowns.length) {
+    if (remaining.length !== unknowns.length) {
       unknowns = remaining
     }
   }
@@ -164,18 +225,16 @@ export const extractCredits = (lyric: EnrichedLyric, options: ExtractCreditsOpti
   for (const [position, line] of lyric.lines.entries()) {
     const text = readLeadText(line)
     const colon = text.search(/[:：]/)
-    const matched = colon !== -1 && addCredit(text.slice(0, colon), text.slice(colon + 1))
-    if (matched && options.removeSourceLines) {
+    const credit = colon === -1 ? undefined : parseCredit(text.slice(0, colon), text.slice(colon + 1), separators)
+    if (credit) {
+      additions.push(credit)
+    }
+    if (credit && options.removeSourceLines) {
       remainingLines ??= lyric.lines.slice(0, position)
     } else {
       remainingLines?.push(line)
     }
   }
 
-  const result = withRemainingLines(lyric, remainingLines ?? lyric.lines)
-  if (credits === originalCredits && unknowns === originalUnknowns) {
-    return result
-  }
-  const meta = lyric.meta ? { ...lyric.meta, credits, unknowns } : makeMeta({ credits, unknowns })
-  return { ...result, meta }
+  return withCredits(withRemainingLines(lyric, remainingLines ?? lyric.lines), additions, unknowns)
 }
