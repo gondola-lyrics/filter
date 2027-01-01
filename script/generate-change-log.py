@@ -101,7 +101,7 @@ def bundled_versions(until: str) -> list[str]:
             url = f"{REPOSITORY}/tree/{tag}/rule"
         else:
             url = f"{REPOSITORY}/releases/tag/{tag}"
-        lines.extend(["", f"> {scope.title()} Version: [{version}]({url})"])
+        lines.append(f"> {scope.title()} Version: [{version}]({url})")
     return lines
 
 
@@ -144,15 +144,20 @@ def build_section(
     if recorded:
         # Keep the original release date and resource links when regenerating notes.
         heading, *body = recorded.splitlines()
-        lines = [heading]
-        for line in body:
-            if line.startswith(("> Rule Version:", "> Model Version:")):
-                lines.extend(["", line])
+        versions = [
+            line
+            for line in body
+            if line.startswith(("> Rule Version:", "> Model Version:"))
+        ]
     else:
         day = date.today().isoformat()
         if until != "HEAD":
             day = git("log", "-1", "--format=%cs", until).strip()
-        lines = [f"## v{version} ({day})", *bundled_versions(until)]
+        heading = f"## v{version} ({day})"
+        versions = bundled_versions(until)
+    lines = [heading]
+    if versions:
+        lines.extend(["", *versions])
     lines.extend(changes(previous, until))
     return "\n".join(lines) + "\n"
 
