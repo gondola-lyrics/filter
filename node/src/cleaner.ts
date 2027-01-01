@@ -4,7 +4,7 @@ import type { LinePrediction, ModelLine } from './model'
 
 import { EnrichedLineType, getEnrichedLineContentText } from '@gondola-lyrics/model'
 
-import { parseMetadataCredits, withCredits } from './credit'
+import { parseCreditLine, withCredits } from './credit'
 import { withRemainingLines } from './lines'
 import { LineLabel, loadModel, normalizeName, predict, readLinePrefix, splitNames } from './model'
 
@@ -123,7 +123,7 @@ const applyPredictions = (
       continue
     }
     if (prediction.label === LineLabel.METADATA) {
-      const fields = parseMetadataCredits(text)
+      const fields = parseCreditLine(text)
       if (!fields) {
         continue
       }

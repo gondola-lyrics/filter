@@ -354,6 +354,21 @@ test('merges complete credit groups while retaining ambiguous fields and vocal p
   assert.deepEqual(lyric, original)
 })
 
+test('extracts comma-separated roles from metadata without discarding a partially matched line', () => {
+  const clean = createLyricCleaner(makeModelBytes(LineLabel.METADATA))
+  const lyric = makeLyric('统筹：甲、乙，策划：丙', '作词:甲､乙,作曲:丙:丁', '演唱：组合（甲、乙）', '词：甲，曲：', '词：甲，未知角色：乙')
+  const result = clean(lyric)
+
+  assert.deepEqual(result.lines, lyric.lines.slice(3))
+  assert.deepEqual(result.meta?.credits, [
+    { raw: '统筹', role: CreditRole.OTHER, names: [{ text: '甲' }, { text: '乙' }] },
+    { raw: '策划', role: CreditRole.OTHER, names: [{ text: '丙' }] },
+    { raw: '作词', role: CreditRole.LYRICIST, names: [{ text: '甲' }, { text: '乙' }] },
+    { raw: '作曲', role: CreditRole.COMPOSER, names: [{ text: '丙' }, { text: '丁' }] },
+    { raw: '演唱', role: CreditRole.PERFORMER, names: [{ text: '组合（甲、乙）' }] },
+  ])
+})
+
 test('only treats metadata as a credit source and keeps each song independent', () => {
   const lyric = makeLyric('词：甲')
   for (const label of [LineLabel.LYRIC, LineLabel.DUET]) {

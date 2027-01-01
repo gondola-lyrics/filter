@@ -5,7 +5,19 @@ import { EnrichedLineType, getEnrichedLineContentText, makeMeta, makeMetaCredit,
 import { withRemainingLines } from './lines'
 import { matchCreditLabel, trimRuleWhitespace } from './rule'
 
-export const DEFAULT_CREDIT_NAME_SEPARATORS = ['+', '：', '/'] as const
+export const DEFAULT_CREDIT_NAME_SEPARATORS = ['+', '：', '/', '、', ':', '､'] as const
+
+const BRACKETS = new Map([
+  ['(', ')）'],
+  ['（', ')）'],
+  ['[', ']'],
+  ['【', '】'],
+  ['「', '」'],
+  ['『', '』'],
+  ['“', '”'],
+])
+const FIELD_SEPARATORS = [';', '；', '|', ',', '，']
+const CREDIT_PUNCTUATION = [...FIELD_SEPARATORS, '/', '+', '、', '､']
 
 export interface ExtractCreditsOptions {
   /**
@@ -22,7 +34,8 @@ export interface ExtractCreditsOptions {
    */
   removeSourceLines?: boolean
   /**
-   * Splits names at literal separators, giving longer separators priority.
+   * Splits names outside brackets at literal separators, giving longer separators priority.
+   * The default keeps plus signs at the edges of a name.
    * An empty list keeps the entire name together.
    *
    * @default DEFAULT_CREDIT_NAME_SEPARATORS
@@ -39,16 +52,49 @@ const prepareSeparators = (separators?: readonly string[]): readonly string[] =>
   })
 }
 
-const readNames = (text: string, separators: readonly string[]): string[] => {
-  let names = [text]
-  for (const separator of separators) {
-    if (text.includes(separator)) {
-      names = names.flatMap((name) => {
-        return name.split(separator)
-      })
+const findSeparators = (text: string, separators: readonly string[]) => {
+  const matches: { index: number; separator: string }[] = []
+  const closers: string[] = []
+  for (let index = 0; index < text.length; index++) {
+    const character = text[index]!
+    const closing = BRACKETS.get(character)
+    if (closing) {
+      closers.push(closing)
+    } else if (closers.at(-1)?.includes(character)) {
+      closers.pop()
+    } else if (!closers.length) {
+      const separator = separators.find((value) => text.startsWith(value, index))
+      if (separator) {
+        matches.push({ index, separator })
+        index += separator.length - 1
+      }
     }
   }
-  return names.map(trimRuleWhitespace).filter(Boolean)
+  return closers.length ? undefined : matches
+}
+
+const readNames = (text: string, separators: readonly string[]): string[] => {
+  const matches = findSeparators(text, separators)
+  if (!matches) {
+    return []
+  }
+  const names: string[] = []
+  let start = 0
+  for (const [i, { index, separator }] of matches.entries()) {
+    if (separator === '+' && separators === DEFAULT_CREDIT_NAME_SEPARATORS) {
+      const previous = text.slice((matches[i - 1]?.index ?? -1) + 1, index)
+      const next = text.slice(index + 1, matches[i + 1]?.index)
+      if (!trimRuleWhitespace(previous) || !trimRuleWhitespace(next)) {
+        continue
+      }
+    }
+    names.push(trimRuleWhitespace(text.slice(start, index)))
+    start = index + separator.length
+  }
+  names.push(trimRuleWhitespace(text.slice(start)))
+  return names.filter((name) => {
+    return name.length > 0 && (separators !== DEFAULT_CREDIT_NAME_SEPARATORS || !/^[+\s\u0085]+$/.test(name))
+  })
 }
 
 export interface ParsedCredit {
@@ -58,7 +104,7 @@ export interface ParsedCredit {
   names: string[]
 }
 
-const parseCredit = (label: string, value: string, separators: readonly string[] = DEFAULT_CREDIT_NAME_SEPARATORS): ParsedCredit | undefined => {
+const parseCredit = (label: string, value: string, separators: readonly string[]): ParsedCredit | undefined => {
   const raw = trimRuleWhitespace(label)
   const rule = matchCreditLabel(raw)
   if (!rule) {
@@ -68,42 +114,78 @@ const parseCredit = (label: string, value: string, separators: readonly string[]
   return names.length ? { raw, roles: rule.roles, vocal: rule.vocal, names } : undefined
 }
 
-const findFieldBoundary = (text: string): number => {
-  // Prefer the complete role in a label such as "作曲/编曲" over its last component.
-  for (const { index } of text.matchAll(/[/;；|]/g)) {
-    if (matchCreditLabel(text.slice(index + 1))) {
+const findFieldBoundary = (part: string, separators: readonly string[]): number | 'name' | undefined => {
+  const marks = findSeparators(part, CREDIT_PUNCTUATION)
+  if (!marks) {
+    return undefined
+  }
+  // The first matching suffix preserves the full role in a label such as "作曲/编曲".
+  for (const { index, separator } of marks) {
+    if ((separator === '/' || FIELD_SEPARATORS.includes(separator)) && matchCreditLabel(part.slice(index + 1))) {
       return index
     }
   }
-  return -1
+
+  // A colon can separate two names, but an unresolved field must not become a name.
+  if (marks.some(({ separator }) => FIELD_SEPARATORS.includes(separator))) {
+    return undefined
+  }
+  // A slash alone can introduce an unknown role, while mixed name separators indicate a list.
+  if (marks.length && marks.every(({ separator }) => separator === '/') && separators.includes('/')) {
+    return undefined
+  }
+  const last = marks.at(-1)
+  const tail = trimRuleWhitespace(last ? part.slice(last.index + 1) : part)
+  if (!tail || tail.split(/[\s\u0085]+/).some((word) => matchCreditLabel(word))) {
+    return undefined
+  }
+  return 'name'
 }
 
 /**
- * Resolves each role before splitting names because a slash can also belong to a combined role.
+ * Resolves each role before splitting names because a separator can also belong to a combined role.
  *
  * @returns An empty array marks ordinary metadata, while `undefined` signals that the entire ambiguous line must be kept.
  */
-export const parseMetadataCredits = (text: string): ParsedCredit[] | undefined => {
-  const parts = text.split(/[:：]/)
-  if (parts.length === 1) {
+export const parseCreditLine = (text: string, separators: readonly string[] = DEFAULT_CREDIT_NAME_SEPARATORS): ParsedCredit[] | undefined => {
+  if (!/[:：]/.test(text)) {
     return []
   }
-
+  const colons = findSeparators(text, [':', '：'])
+  if (!colons) {
+    return undefined
+  }
+  const first = colons[0]
+  if (!first) {
+    return /[:：].*[:：]/u.test(text) ? undefined : []
+  }
+  let label = text.slice(0, first.index)
+  let start = first.index + 1
   const fields: ParsedCredit[] = []
-  let label = parts[0]!
-  for (let i = 1; i < parts.length; i++) {
-    const part = parts[i]!
-    const end = i === parts.length - 1 ? part.length : findFieldBoundary(part)
-    if (end === -1) {
+  for (let i = 1; i < colons.length; i++) {
+    const end = colons[i]!.index
+    const from = colons[i - 1]!.index + 1
+    const part = text.slice(from, end)
+    const boundary = findFieldBoundary(part, separators)
+    if (boundary === undefined) {
       return undefined
     }
-    const field = parseCredit(label, part.slice(0, end))
+    if (boundary === 'name') {
+      continue
+    }
+    const field = parseCredit(label, text.slice(start, from + boundary), separators)
     if (!field) {
-      return parts.length === 2 ? [] : undefined
+      return undefined
     }
     fields.push(field)
-    label = part.slice(end + 1)
+    label = part.slice(boundary + 1)
+    start = end + 1
   }
+  const last = parseCredit(label, text.slice(start), separators)
+  if (!last) {
+    return colons.length === 1 ? [] : undefined
+  }
+  fields.push(last)
   return fields
 }
 
@@ -197,7 +279,7 @@ export const withCredits = (lyric: EnrichedLyric, additions: readonly ParsedCred
 
 /**
  * Groups contributors by original label and role in `meta.credits` so distinct spellings survive a merge.
- * Matching ignores whitespace and ASCII case before the first ASCII or fullwidth colon.
+ * Each role is matched independently, ignoring whitespace and ASCII case.
  *
  * @returns The result shares unchanged nodes and reuses the input when nothing changes.
  */
@@ -221,17 +303,17 @@ export const extractCredits = (lyric: EnrichedLyric, options: ExtractCreditsOpti
 
   let remainingLines: EnrichedLine[] | undefined
   for (const [position, line] of lyric.lines.entries()) {
-    const text = readLeadText(line)
-    const colon = text.search(/[:：]/)
-    const credit = colon === -1 ? undefined : parseCredit(text.slice(0, colon), text.slice(colon + 1), separators)
-    if (credit) {
-      additions.push(credit)
+    const fields = parseCreditLine(readLeadText(line), separators)
+    if (fields?.length) {
+      for (const field of fields) {
+        additions.push(field)
+      }
+      if (options.removeSourceLines) {
+        remainingLines ??= lyric.lines.slice(0, position)
+        continue
+      }
     }
-    if (credit && options.removeSourceLines) {
-      remainingLines ??= lyric.lines.slice(0, position)
-    } else {
-      remainingLines?.push(line)
-    }
+    remainingLines?.push(line)
   }
 
   return withCredits(withRemainingLines(lyric, remainingLines ?? lyric.lines), additions, unknowns)

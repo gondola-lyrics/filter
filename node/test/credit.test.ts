@@ -67,6 +67,49 @@ test('merges distinct names by original label and role without changing existing
   assert.deepEqual(lyric, original)
 })
 
+test('resolves complete roles before splitting names at either width of the list separator and colon', () => {
+  const lyric = makeLyric('作词：甲、乙，作曲:丙､丁', '统筹：甲、丙, 策划：乙', '混音、母带：甲:乙：丙', '正文')
+  const result = extractCredits(lyric, { removeSourceLines: true })
+
+  assert.deepEqual(result.lines, lyric.lines.slice(3))
+  assert.deepEqual(result.meta?.credits, [
+    { raw: '作词', role: CreditRole.LYRICIST, names: [{ text: '甲' }, { text: '乙' }] },
+    { raw: '作曲', role: CreditRole.COMPOSER, names: [{ text: '丙' }, { text: '丁' }] },
+    { raw: '统筹', role: CreditRole.OTHER, names: [{ text: '甲' }, { text: '丙' }] },
+    { raw: '策划', role: CreditRole.OTHER, names: [{ text: '乙' }] },
+    { raw: '混音、母带', role: CreditRole.MIXING_ENGINEER, names: [{ text: '甲' }, { text: '乙' }, { text: '丙' }] },
+    { raw: '混音、母带', role: CreditRole.MASTERING_ENGINEER, names: [{ text: '甲' }, { text: '乙' }, { text: '丙' }] },
+  ])
+})
+
+test('keeps commas, bracketed lists and leading or trailing plus signs in contributor names', () => {
+  const lyric = makeLyric('作词：一，二、+7、乐队+ / 甲+乙', '演唱：组合（甲、乙[丙/丁]，作曲：戊）、己', '调教：甲(UID:123）､乙')
+  const result = extractCredits(lyric)
+
+  assert.deepEqual(
+    result.meta?.credits?.map((credit) => {
+      return credit.names
+    }),
+    [
+      [{ text: '一，二' }, { text: '+7' }, { text: '乐队+' }, { text: '甲' }, { text: '乙' }],
+      [{ text: '组合（甲、乙[丙/丁]，作曲：戊）' }, { text: '己' }],
+      [{ text: '甲(UID:123）' }, { text: '乙' }],
+    ],
+  )
+})
+
+test('leaves the entire source intact if a later field is incomplete or unknown', () => {
+  const lyric = makeLyric(
+    '作词：甲，作曲：',
+    '词：甲 / 未知角色：乙',
+    '作词：甲；作曲：乙，编曲：',
+    '曲：甲  词：乙',
+    'OP：甲 Production Team：乙',
+    '作词：甲（乙、丙，作曲：丁',
+  )
+  assert.equal(extractCredits(lyric, { removeSourceLines: true }), lyric)
+})
+
 test('consumes only readable unknown metadata when enabled and gives longer literal separators priority', () => {
   const lyric = makeLyric('正文')
   const unknowns = [
@@ -86,8 +129,12 @@ test('consumes only readable unknown metadata when enabled and gives longer lite
 })
 
 test('keeps a contributor name intact when splitting is disabled', () => {
-  const result = extractCredits(makeLyric('Producer: A+B/C：D'), { nameSeparators: [] })
+  const lyric = makeLyric('Producer: A+B/C：D', '词：甲、乙，曲：丙､丁')
+  const result = extractCredits(lyric, { nameSeparators: [] })
   assert.deepEqual(result.meta?.credits[0]?.names, [{ text: 'A+B/C：D' }])
+  assert.deepEqual(result.meta?.credits[1]?.names, [{ text: '甲、乙' }])
+  assert.deepEqual(result.meta?.credits[2]?.names, [{ text: '丙､丁' }])
+  assert.deepEqual(extractCredits(lyric).meta?.credits[0]?.names, [{ text: 'A' }, { text: 'B' }, { text: 'C' }, { text: 'D' }])
 })
 
 test('removes a word-timed credit and its attachments, refreshing languages and falling back to line timing', () => {
