@@ -1,6 +1,6 @@
 {
   "name": "@gondola-lyrics/filter",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Gondola lyrics filtering and credit extraction",
   "keywords": [
     "gondola",
